@@ -362,7 +362,7 @@ class DesktopPet(QWidget):
         self.update_discord_status("查詢天氣中 ⛅")
 
     def decide_new_direction(self):
-        if self.is_working or self.is_reporting_work:
+        if self.is_working or self.is_reporting_work or getattr(self, "is_cheering", False):
             return
 
         choice = random.choice([-1, 0, 1])
@@ -377,7 +377,12 @@ class DesktopPet(QWidget):
         self.update_image()
 
     def update_position(self):
-        if self.dragging or self.is_working or self.is_reporting_work:
+        if (
+            self.dragging
+            or self.is_working
+            or self.is_reporting_work
+            or getattr(self, "is_cheering", False)
+        ):
             return
 
         if self.is_walking:

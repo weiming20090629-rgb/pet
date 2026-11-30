@@ -6,6 +6,7 @@ from .styles import DIALOG_STYLE
 from .pet_menu import PetMenuManager
 
 
+
 class PetMouseHandler:
     """專注處理滑鼠拖曳、縮放、雙擊與右鍵選單觸發"""
 
@@ -13,6 +14,8 @@ class PetMouseHandler:
     def handle_mouse_press(pet, event):
         if event.button() == Qt.LeftButton:
             pet.dragging = True
+            pet.is_cheering = False
+            pet.current_drag_frame = 0
             pet.offset = event.globalPos() - pet.pos()
             pet.update_image()
             pet.last_interaction_time = time.time()

@@ -6,6 +6,7 @@ from PyQt5.QtGui import QColor, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -14,6 +15,7 @@ from PyQt5.QtWidgets import (
 )
 from .stockfish_engine import StockfishMoveWorker
 from .chess_style import CHESS_DIALOG_STYLE
+from .path_utils import get_assets_dir
 
 PIECE_SYMBOLS = {
     "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕", "K": "♔",
@@ -37,15 +39,11 @@ PIECE_FILE_MAP = {
 
 
 def get_chess_assets_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
-    else:
-        base = Path(__file__).resolve().parent.parent
-    return base / "assets" / "chess"
+    return Path(get_assets_dir()) / "chess"
 
 
 class BoardCanvas(QWidget):
-    """精準置中繪製棋盤、高亮格與棋子的 8x8 畫布"""
+    """精準置中繪製棋盤、最後一步提示、可走提示與棋子的 8x8 畫布"""
 
     def __init__(self, dialog, board_size: int = 440):
         super().__init__(dialog)
@@ -53,6 +51,7 @@ class BoardCanvas(QWidget):
         self.board_size = board_size
         self.sq_size = board_size // 8
         self.setFixedSize(board_size, board_size)
+        self.setCursor(Qt.PointingHandCursor)
 
         self.board_pixmap = QPixmap()
         self.piece_pixmaps = {}
@@ -95,6 +94,9 @@ class BoardCanvas(QWidget):
 
         board = self.dialog.board
         selected = self.dialog.selected_square
+        last_move = board.peek() if board.move_stack else None
+        last_squares = {last_move.from_square, last_move.to_square} if last_move else set()
+
         legal_targets = set()
         if selected is not None:
             for mv in board.legal_moves:
@@ -115,22 +117,15 @@ class BoardCanvas(QWidget):
                 y = row * self.sq_size
                 is_light = (col + rank) % 2 == 1
 
-                # 1. 底色 / 高亮遮罩
-                if has_board_img:
-                    if sq == selected:
-                        painter.fillRect(x, y, self.sq_size, self.sq_size, QColor(246, 246, 105, 130))
-                    elif sq in legal_targets:
-                        painter.fillRect(x, y, self.sq_size, self.sq_size, QColor(186, 202, 68, 130))
-                else:
-                    if sq == selected:
-                        bg = QColor("#f6f669")
-                    elif sq in legal_targets:
-                        bg = QColor("#baca44") if is_light else QColor("#9bb038")
-                    else:
-                        bg = QColor("#eeeed2") if is_light else QColor("#769656")
-                    painter.fillRect(x, y, self.sq_size, self.sq_size, bg)
+                if not has_board_img:
+                    base_color = QColor("#efe7d6") if is_light else QColor("#6b8e6e")
+                    painter.fillRect(x, y, self.sq_size, self.sq_size, base_color)
 
-                # 2. 棋子精準置中繪製
+                if sq in last_squares:
+                    painter.fillRect(x, y, self.sq_size, self.sq_size, QColor(99, 179, 237, 85))
+                if sq == selected:
+                    painter.fillRect(x, y, self.sq_size, self.sq_size, QColor(250, 204, 21, 135))
+
                 piece = board.piece_at(sq)
                 if piece:
                     sym = piece.symbol()
@@ -146,12 +141,27 @@ class BoardCanvas(QWidget):
                         py = y + (self.sq_size - scaled_pm.height()) // 2
                         painter.drawPixmap(px, py, scaled_pm)
                     else:
-                        painter.setPen(QColor("#111111"))
+                        painter.setPen(QColor("#111827"))
                         font = painter.font()
                         font.setPixelSize(int(self.sq_size * 0.6))
                         painter.setFont(font)
-                        painter.drawText(x, y, self.sq_size, self.sq_size, Qt.AlignCenter, PIECE_SYMBOLS.get(sym, ""))
+                        painter.drawText(
+                            x, y, self.sq_size, self.sq_size, Qt.AlignCenter, PIECE_SYMBOLS.get(sym, "")
+                        )
 
+                if sq in legal_targets:
+                    cx = x + self.sq_size // 2
+                    cy = y + self.sq_size // 2
+                    if piece:
+                        painter.setPen(QColor(239, 68, 68, 200))
+                        painter.setBrush(Qt.NoBrush)
+                        r = int(self.sq_size * 0.42)
+                        painter.drawEllipse(cx - r, cy - r, r * 2, r * 2)
+                    else:
+                        painter.setPen(Qt.NoPen)
+                        painter.setBrush(QColor(34, 197, 94, 165))
+                        dot_r = max(5, int(self.sq_size * 0.13))
+                        painter.drawEllipse(cx - dot_r, cy - dot_r, dot_r * 2, dot_r * 2)
         painter.end()
 
 
@@ -167,14 +177,23 @@ class ChessGameDialog(QDialog):
 
         self.setWindowTitle("與桌寵下西洋棋 ♟️")
         self.setStyleSheet(CHESS_DIALOG_STYLE)
-        self.setFixedSize(self.BOARD_SIZE + 24, self.BOARD_SIZE + 80)
+        self.setFixedSize(self.BOARD_SIZE + 44, self.BOARD_SIZE + 106)
 
-        layout = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(14, 14, 14, 14)
+        root_layout.setSpacing(10)
 
-        # 頂部控制列：難度選擇 + 重新開局
-        top_bar = QHBoxLayout()
+        top_card = QFrame()
+        top_card.setObjectName("ChessTopCard")
+        top_bar = QHBoxLayout(top_card)
+        top_bar.setContentsMargins(12, 8, 12, 8)
+        top_bar.setSpacing(8)
+
         self.status_label = QLabel("輪到你走（白方）")
+        self.status_label.setObjectName("ChessStatusLabel")
+
         self.skill_combo = QComboBox()
+        self.skill_combo.setObjectName("ChessSkillCombo")
         self.skill_combo.addItem("入門 (Lv.1)", 1)
         self.skill_combo.addItem("普通 (Lv.5)", 5)
         self.skill_combo.addItem("進階 (Lv.10)", 10)
@@ -182,15 +201,24 @@ class ChessGameDialog(QDialog):
         self.skill_combo.setCurrentIndex(1)
 
         reset_btn = QPushButton("新局")
+        reset_btn.setObjectName("ChessResetBtn")
+        reset_btn.setCursor(Qt.PointingHandCursor)
         reset_btn.clicked.connect(self.reset_game)
 
         top_bar.addWidget(self.status_label, 1)
         top_bar.addWidget(self.skill_combo)
         top_bar.addWidget(reset_btn)
-        layout.addLayout(top_bar)
+        root_layout.addWidget(top_card)
+
+        board_frame = QFrame()
+        board_frame.setObjectName("ChessBoardFrame")
+        frame_layout = QVBoxLayout(board_frame)
+        frame_layout.setContentsMargins(6, 6, 6, 6)
 
         self.board_canvas = BoardCanvas(self, board_size=self.BOARD_SIZE)
-        layout.addWidget(self.board_canvas, alignment=Qt.AlignCenter)
+        frame_layout.addWidget(self.board_canvas, alignment=Qt.AlignCenter)
+        root_layout.addWidget(board_frame, alignment=Qt.AlignCenter)
+
         self.refresh_board()
 
     def _is_worker_running(self) -> bool:
@@ -231,9 +259,26 @@ class ChessGameDialog(QDialog):
             self.refresh_board()
             return
 
-        move = chess.Move(self.selected_square, sq)
-        promo_move = chess.Move(self.selected_square, sq, promotion=chess.QUEEN)
-        chosen_move = promo_move if promo_move in self.board.legal_moves else move
+        # 在 on_square_clicked 中替換原本的 promo_move 判斷：
+        promo_moves = [
+            mv for mv in self.board.legal_moves
+            if mv.from_square == self.selected_square and mv.to_square == sq and mv.promotion
+        ]
+        if promo_moves:
+            promo_map = {
+                "皇后 (Queen)": chess.QUEEN,
+                "城堡 (Rook)": chess.ROOK,
+                "主教 (Bishop)": chess.BISHOP,
+                "騎士 (Knight)": chess.KNIGHT,
+            }
+            choice, ok = QInputDialog.getItem(
+                self, "兵的升變", "請選擇要升變的棋子：", list(promo_map.keys()), 0, False
+            )
+            if not ok:
+                return
+            chosen_move = chess.Move(self.selected_square, sq, promotion=promo_map[choice])
+        else:
+            chosen_move = chess.Move(self.selected_square, sq)
 
         if chosen_move in self.board.legal_moves:
             self.board.push(chosen_move)
@@ -296,3 +341,14 @@ class ChessGameDialog(QDialog):
         self.status_label.setText(text)
         self.pet.show_speech_bubble(text)
         return True
+    def closeEvent(self, event):
+        """關閉西洋棋視窗時安全斷開並等待 Stockfish 執行緒收尾"""
+        if self._is_worker_running():
+            try:
+                self.worker.move_ready.disconnect()
+                self.worker.error_occurred.disconnect()
+            except Exception:
+                pass
+            self.worker.quit()
+            self.worker.wait(1500)
+        event.accept()

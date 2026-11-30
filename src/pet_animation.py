@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from PyQt5.QtGui import QPainter, QPixmap, QTransform
@@ -7,50 +8,39 @@ from PyQt5.QtCore import Qt
 class PetAnimationManager:
     VALID_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
     JOB_KEYS = ("work1", "work2", "work3")
-    WORK3_BG_ROTATE_STEP = 25  # work3 背景每次影格旋轉角度（度）
+    WORK3_BG_ROTATE_STEP = 25
 
     @staticmethod
-    def _resolve_assets_dir(base_dir):
-        if os.path.basename(os.path.normpath(base_dir)).lower() == "assets":
-            return base_dir
-        nested = os.path.join(base_dir, "assets")
-        return nested if os.path.isdir(nested) else base_dir
+    def _resolve_assets_dir(root_dir):
+        if os.path.basename(os.path.normpath(root_dir)).lower() == "assets":
+            return root_dir
+        nested = os.path.join(root_dir, "assets")
+        return nested if os.path.isdir(nested) else root_dir
 
     @staticmethod
     def _resolve_skins_dir(base_dir):
         assets_dir = PetAnimationManager._resolve_assets_dir(base_dir)
         skins_dir = os.path.join(assets_dir, "skins")
         return skins_dir if os.path.isdir(skins_dir) else assets_dir
-    
+
     @staticmethod
     def list_skins(base_dir):
         skins_dir = PetAnimationManager._resolve_skins_dir(base_dir)
         if not os.path.isdir(skins_dir):
             return ["default"]
 
+        excluded = {"engine", "chess", "__pycache__"}
         skins = sorted(
             name
             for name in os.listdir(skins_dir)
             if os.path.isdir(os.path.join(skins_dir, name))
             and not name.startswith(".")
-            and name.lower() != "engine"
+            and name.lower() not in excluded
         )
         return skins if skins else ["default"]
 
     @staticmethod
-    def _load_pixmap_with_fallback(skin_dir, default_dir, filename):
-        for folder in (skin_dir, default_dir):
-            if folder:
-                path = os.path.join(folder, filename)
-                if os.path.exists(path):
-                    pm = QPixmap(path)
-                    if not pm.isNull():
-                        return pm
-        return QPixmap()
-
-    @staticmethod
     def _load_numbered_sequence(folder, pattern_regex):
-        """依檔名中的數字順序，動態載入資料夾內所有符合規則的圖片"""
         if not folder or not os.path.isdir(folder):
             return []
 
@@ -75,7 +65,6 @@ class PetAnimationManager:
 
     @staticmethod
     def _compose_rotating_scene(person_pm, bg_pm, angle):
-        """將旋轉後的背景圖與人物圖合成在同一張 QPixmap"""
         if person_pm.isNull() and bg_pm.isNull():
             return QPixmap()
         if bg_pm.isNull():
@@ -111,11 +100,177 @@ class PetAnimationManager:
         return canvas
 
     @staticmethod
-    def _resolve_assets_dir(root_dir):
-        if os.path.basename(os.path.normpath(root_dir)).lower() == "assets":
-            return root_dir
-        nested = os.path.join(root_dir, "assets")
-        return nested if os.path.isdir(nested) else root_dir
+    @staticmethod
+    def _crop_and_scale_frame(sheet_pm, x, y, fw, fh, target_size):
+        if x + fw > sheet_pm.width() or y + fh > sheet_pm.height():
+            return None
+        cropped = sheet_pm.copy(x, y, fw, fh)
+        if target_size:
+            base_scale = float(target_size) / float(max(fw, fh))
+            new_w = max(1, int(round(fw * base_scale * 1.4)))
+            new_h = max(1, int(round(fh * base_scale * 1.4)))
+            cropped = cropped.scaled(
+                new_w, new_h, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        return cropped
+
+    @staticmethod
+    def _init_from_sprite_sheet(pet, root_dir, skin_dir, json_path):
+        """解析 sprite.json 並切割精靈圖集"""
+        try:
+            with open(json_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception as e:
+            print(f"[Skin] 解析 {json_path} 失敗: {e}")
+            return False
+
+        sheet_rel = cfg.get("sheet", "")
+        sheet_basename = os.path.basename(sheet_rel)
+
+        assets_dir = PetAnimationManager._resolve_assets_dir(root_dir)
+        project_root = os.path.dirname(assets_dir)
+        candidates = [
+            os.path.join(skin_dir, sheet_basename),
+            os.path.join(skin_dir, sheet_rel),
+            os.path.join(project_root, sheet_rel),
+            os.path.join(assets_dir, sheet_rel),
+        ]
+        sheet_path = next((p for p in candidates if p and os.path.isfile(p)), None)
+        if not sheet_path:
+            print(f"[Skin] 找不到 {json_path} 對應的圖檔，已嘗試路徑: {candidates}")
+            return False
+
+        sheet_pm = QPixmap(sheet_path)
+        if sheet_pm.isNull():
+            print(f"[Skin] 無法從 {sheet_path} 載入 QPixmap")
+            return False
+
+        fw = int(cfg.get("frameWidth", 192))
+        fh = int(cfg.get("frameHeight", 208))
+        target_size = cfg.get("size")
+
+        anim_map = {}
+        for anim in cfg.get("animations", []):
+            anim_id = anim.get("id")
+            row = int(anim.get("row", 0))
+            durations = anim.get("durations", [])
+            count = len(durations) if durations else int(cfg.get("columns", 1))
+
+            frames = []
+            for col in range(count):
+                frame = PetAnimationManager._crop_and_scale_frame(
+                    sheet_pm, col * fw, row * fh, fw, fh, target_size
+                )
+                if frame is not None:
+                    frames.append(frame)
+            if anim_id and frames:
+                anim_map[anim_id] = frames
+
+        walk_right = anim_map.get("walk-right") or anim_map.get("walk") or anim_map.get("idle", [])
+        if not walk_right:
+            print(f"[Skin] {json_path} 中找不到 walk 或 idle 影格")
+            return False
+
+        pet.is_sprite_sheet = True
+        pet.frames = walk_right
+        pet.walk_left_frames = anim_map.get("walk-left", [])
+
+        pet.idle_frames = anim_map.get("idle", walk_right[:1])
+        pet.idle_pixmap = pet.idle_frames[0] if pet.idle_frames else QPixmap()
+
+        pet.drag_frames = anim_map.get("fear") or anim_map.get("grab") or anim_map.get("cheer") or []
+        pet.drag_pixmap = pet.drag_frames[0] if pet.drag_frames else QPixmap()
+
+        pet.cheer_frames = anim_map.get("cheer") or []
+        pet.is_cheering = False
+
+        default_work = anim_map.get("work") or anim_map.get("wait") or anim_map.get("talk") or []
+        pet.work_loop_frames = default_work
+        pet.work_start_pixmap = (anim_map.get("cheer") or anim_map.get("work") or [QPixmap()])[0]
+
+        pet.job_loop_frames = {
+            "work1": anim_map.get("work1") or anim_map.get("wait") or anim_map.get("talk") or default_work,
+            "work2": anim_map.get("work2") or anim_map.get("run") or default_work,
+            "work3": anim_map.get("work3") or anim_map.get("fear") or anim_map.get("review") or default_work,
+        }
+        pet.job_start_pixmaps = {
+            "work1": (anim_map.get("talk") or [pet.work_start_pixmap])[0],
+            "work2": (anim_map.get("cheer") or [pet.work_start_pixmap])[0],
+            "work3": (anim_map.get("review") or [pet.work_start_pixmap])[0],
+        }
+
+        pet.work3_person_pixmap = QPixmap()
+        pet.work3_bg_pixmap = QPixmap()
+        pet.work3_bg_angle = 0
+
+        if getattr(pet, "skin", "") in ("naifrog", "naiwa"):
+            skins_dir = PetAnimationManager._resolve_skins_dir(root_dir)
+            naifrog_skin_dir = os.path.join(skins_dir, "naifrog")
+            tools_json_candidates = [
+                os.path.join(skin_dir, "naiwa-tools.json"),
+                os.path.join(naifrog_skin_dir, "naiwa-tools.json"),
+                os.path.join(project_root, "assets", "pet", "naiwa-tools.json"),
+                os.path.join(assets_dir, "pet", "naiwa-tools.json"),
+            ]
+            tools_json_path = next((p for p in tools_json_candidates if p and os.path.isfile(p)), None)
+
+            tools_cfg = {}
+            if tools_json_path:
+                try:
+                    with open(tools_json_path, "r", encoding="utf-8") as tf:
+                        tools_cfg = json.load(tf)
+                except Exception as e:
+                    print(f"[Skin] 解析 {tools_json_path} 失敗: {e}")
+
+            tools_cols = int(tools_cfg.get("columns", 8))
+            tools_size = tools_cfg.get("size", target_size)
+
+            tools_rel = tools_cfg.get("sheet", "naiwa-tools.webp")
+            tools_base = os.path.basename(tools_rel)
+            tools_candidates = [
+                os.path.join(skin_dir, tools_base),
+                os.path.join(skin_dir, tools_rel),
+                os.path.join(naifrog_skin_dir, "naiwa-tools.webp"),
+                os.path.join(project_root, tools_rel),
+                os.path.join(assets_dir, tools_rel),
+                os.path.join(project_root, "assets", "pet", "naiwa-tools.webp"),
+                os.path.join(assets_dir, "pet", "naiwa-tools.webp"),
+            ]
+            tools_path = next((p for p in tools_candidates if p and os.path.isfile(p)), None)
+            if tools_path:
+                tools_pm = QPixmap(tools_path)
+                if not tools_pm.isNull():
+                    tools_fw = int(tools_cfg.get("frameWidth") or (tools_pm.width() // max(1, tools_cols)))
+                    tools_fh = int(tools_cfg.get("frameHeight") or tools_pm.height())
+                    if tools_fw * tools_cols > tools_pm.width() or tools_fh > tools_pm.height():
+                        tools_fw = tools_pm.width() // max(1, tools_cols)
+                        tools_fh = tools_pm.height()
+
+                    tools_frames = []
+                    for col in range(tools_cols):
+                        frame = PetAnimationManager._crop_and_scale_frame(
+                            tools_pm, col * tools_fw, 0, tools_fw, tools_fh, tools_size
+                        )
+                        if frame is not None:
+                            tools_frames.append(frame)
+                    if tools_frames:
+                        pet.work_loop_frames = tools_frames
+                        pet.work_start_pixmap = tools_frames[0]
+                        pet.job_loop_frames = {
+                            "work1": tools_frames,
+                            "work2": tools_frames,
+                            "work3": tools_frames,
+                        }
+                        pet.job_start_pixmaps = {
+                            "work1": tools_frames[0],
+                            "work2": tools_frames[0],
+                            "work3": tools_frames[0],
+                        }
+        pet.current_idle_frame = 0
+        pet.current_drag_frame = 0
+        pet.current_cheer_frame = 0
+        pet.current_work_loop_frame = 0
+        return True
 
     @staticmethod
     def init_animations(pet, root_dir, skin_name=None):
@@ -130,12 +285,32 @@ class PetAnimationManager:
         skin_dir = os.path.join(skins_dir, chosen_skin)
         default_dir = os.path.join(skins_dir, "default")
 
+        # 優先檢查是否為精靈圖集造型（資料夾內有 sprite.json）
+        pet.is_sprite_sheet = False
+        pet.walk_left_frames = []
+
+        pet.is_sprite_sheet = False
+        pet.walk_left_frames = []
+        pet.drag_frames = []
+        pet.cheer_frames = []
+        pet.is_cheering = False
+        pet.idle_frames = []
+
+        sprite_json = os.path.join(skin_dir, "sprite.json")
+        if os.path.isfile(sprite_json):
+            if PetAnimationManager._init_from_sprite_sheet(pet, root_dir, skin_dir, sprite_json):
+                pet.current_frame = (
+                    pet.current_frame % len(pet.frames) if hasattr(pet, "current_frame") else 0
+                )
+                pet.current_work_loop_frame = 0
+                return True
+
         # 回退順序：目前皮膚資料夾 -> skins/default -> assets 根目錄本身
         fallback_dirs = []
         for folder in (skin_dir, default_dir, assets_dir):
             if folder and os.path.isdir(folder) and folder not in fallback_dirs:
                 fallback_dirs.append(folder)
-                
+
         def _load_seq_with_fallback(pattern_regex):
             for folder in fallback_dirs:
                 seq = PetAnimationManager._load_numbered_sequence(folder, pattern_regex)
@@ -152,11 +327,9 @@ class PetAnimationManager:
                         return pm
             return QPixmap()
 
-        # 1. 動態載入走路動畫 (1.png, 2.png, ..., N.png)
         walk_pattern = re.compile(r"^(\d+)\.[^.]+$", re.IGNORECASE)
         pet.frames = _load_seq_with_fallback(walk_pattern)
 
-        # 2. 載入單張狀態圖與多張發呆序列 (idle_1.png, idle_2.png, ...)
         pet.drag_pixmap = _load_pm_with_fallback("pet_drag.png")
         pet.idle_pixmap = _load_pm_with_fallback("pet_idle.png")
         idle_pattern = re.compile(r"^idle_(\d+)\.[^.]+$", re.IGNORECASE)
@@ -165,11 +338,9 @@ class PetAnimationManager:
 
         pet.work_start_pixmap = _load_pm_with_fallback("work_start.png")
 
-        # 3. 載入通用打工循環動畫 (work_1.png, work_2.png, ...)
         default_work_pattern = re.compile(r"^work_(\d+)\.[^.]+$", re.IGNORECASE)
         pet.work_loop_frames = _load_seq_with_fallback(default_work_pattern)
 
-        # 4. 分別載入 3 種工作的專屬動畫 (work1_1.png, work2_1.png, work3_1.png ...)
         pet.job_loop_frames = {}
         pet.job_start_pixmaps = {}
         for job_key in PetAnimationManager.JOB_KEYS:
@@ -177,7 +348,6 @@ class PetAnimationManager:
             pet.job_loop_frames[job_key] = _load_seq_with_fallback(job_pattern)
             pet.job_start_pixmaps[job_key] = _load_pm_with_fallback(f"{job_key}_start.png")
 
-        # 5. 工作三（work3）專屬：人物圖 + 旋轉背景圖
         pet.work3_person_pixmap = _load_pm_with_fallback("work3_person.png")
         pet.work3_bg_pixmap = _load_pm_with_fallback("work3_bg.png")
         pet.work3_bg_angle = 0
@@ -228,6 +398,10 @@ class PetAnimationManager:
             return
 
         idle_frames = getattr(pet, "idle_frames", [])
+        walk_left_frames = getattr(pet, "walk_left_frames", [])
+        drag_frames = getattr(pet, "drag_frames", [])
+        cheer_frames = getattr(pet, "cheer_frames", [])
+        use_dedicated_left = False
 
         if pet.is_reporting_work:
             _, active_start = PetAnimationManager._get_active_work_assets(pet)
@@ -252,7 +426,14 @@ class PetAnimationManager:
                 else:
                     pixmap = active_start if not active_start.isNull() else pet.frames[0]
         elif pet.dragging:
-            pixmap = pet.drag_pixmap if not pet.drag_pixmap.isNull() else pet.frames[0]
+            if drag_frames:
+                idx = getattr(pet, "current_drag_frame", 0) % len(drag_frames)
+                pixmap = drag_frames[idx]
+            else:
+                pixmap = pet.drag_pixmap if not pet.drag_pixmap.isNull() else pet.frames[0]
+        elif getattr(pet, "is_cheering", False) and cheer_frames:
+            idx = getattr(pet, "current_cheer_frame", 0) % len(cheer_frames)
+            pixmap = cheer_frames[idx]
         elif not pet.is_walking:
             if idle_frames:
                 idx = getattr(pet, "current_idle_frame", 0) % len(idle_frames)
@@ -262,11 +443,23 @@ class PetAnimationManager:
             else:
                 pixmap = pet.frames[0]
         else:
-            idx = pet.current_frame % len(pet.frames)
-            pixmap = pet.frames[idx]
+            if pet.direction == -1 and walk_left_frames:
+                idx = pet.current_frame % len(walk_left_frames)
+                pixmap = walk_left_frames[idx]
+                use_dedicated_left = True
+            else:
+                idx = pet.current_frame % len(pet.frames)
+                pixmap = pet.frames[idx]
 
         transform = QTransform()
-        if pet.direction == -1 and not pet.dragging and not pet.is_working and not pet.is_reporting_work:
+        if (
+            pet.direction == -1
+            and not use_dedicated_left
+            and not pet.dragging
+            and not getattr(pet, "is_cheering", False)
+            and not pet.is_working
+            and not pet.is_reporting_work
+        ):
             transform.scale(-1 * pet.scale_factor, pet.scale_factor)
         else:
             transform.scale(pet.scale_factor, pet.scale_factor)
@@ -307,6 +500,17 @@ class PetAnimationManager:
             return
 
         if pet.dragging:
+            drag_frames = getattr(pet, "drag_frames", [])
+            if len(drag_frames) > 1:
+                pet.current_drag_frame = (getattr(pet, "current_drag_frame", 0) + 1) % len(drag_frames)
+                PetAnimationManager.update_image(pet)
+            return
+
+        if getattr(pet, "is_cheering", False):
+            cheer_frames = getattr(pet, "cheer_frames", [])
+            if cheer_frames:
+                pet.current_cheer_frame = (getattr(pet, "current_cheer_frame", 0) + 1) % len(cheer_frames)
+                PetAnimationManager.update_image(pet)
             return
 
         if not pet.is_walking:

@@ -1,0 +1,11 @@
+{
+  "sheet": "naiwa-tools.webp",
+  "frameWidth": 271,
+  "frameHeight": 405,
+  "columns": 8,
+  "rows": 1,
+  "size": 104,
+  "animations": [
+    { "id": "work", "row": 0, "durations": [140, 140, 140, 140, 140, 140, 140, 140] }
+  ]
+}

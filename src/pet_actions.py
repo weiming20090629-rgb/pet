@@ -1,6 +1,9 @@
 import random
 import time
-import winsound
+try:
+    import winsound
+except ImportError:
+    winsound = None
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QInputDialog, QMessageBox, QComboBox, QListView
 from .styles import DIALOG_STYLE
@@ -98,7 +101,7 @@ class PetActionHandler:
             ("招搖撞騙 (高薪)", "work3", 5, 70, 100),
         ]
 
-        items = [f"{j[0]} - 耗時 {j[1]} 分鐘 (賺取 {j[2]} 金幣)" for j in job_types]
+        items = [f"{j[0]} - 耗時 {j[2]} 分鐘 (賺取 {j[3]} 金幣)" for j in job_types]
         dialog = QInputDialog(pet)
         dialog.setWindowTitle("選擇打工類型")
         dialog.setLabelText("請選擇要進行的工作：")

@@ -371,9 +371,9 @@ class StockDialog(QDialog):
 
         if not hasattr(self.pet, "portfolio") or not isinstance(self.pet.portfolio, dict):
             self.pet.portfolio = {}
-        if not hasattr(self.pet, "trade_history") or not isinstance(self.pet, list):
+        if not hasattr(self.pet, "trade_history") or not isinstance(self.pet.trade_history, list):
             self.pet.trade_history = []
-        if not hasattr(self.pet, "watchlist") or not isinstance(self.pet, list):
+        if not hasattr(self.pet, "watchlist") or not isinstance(self.pet.watchlist, list):
             self.pet.watchlist = ["2330", "0050", "NVDA", "AAPL"]
 
         self.setWindowTitle("📈 桌寵專業股票交易室")
