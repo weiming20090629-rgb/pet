@@ -8,5 +8,5 @@ psutil
 requests
 pywin32
 yfinance
-chess
+python-chess
 pyinstaller

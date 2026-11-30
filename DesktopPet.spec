@@ -22,10 +22,16 @@ hiddenimports = [
     "src.punishment",
     "src.styles",
     "src.workers",
-    'src.stockfish_engine',
-    'src.chess_dialog',
-    'chess',
-    'chess.engine'
+    "src.stockfish_engine",
+    "src.chess_dialog",
+    "src.chess_style",
+    "chess",
+    "chess.engine",
+    "win32gui",
+    "win32con",
+    "google.genai",
+    "miniaudio",
+    "gtts",
 ]
 
 for pkg in ("yfinance", "gtts", "miniaudio"):
@@ -35,17 +41,11 @@ for pkg in ("yfinance", "gtts", "miniaudio"):
     hiddenimports += pkg_hidden
 
 a = Analysis(
-    ['main.py'],
-    pathex=[],
-    binaries=[],
-    datas=[
-        ('assets', 'assets'),
-        ('src/*.py', 'src'),
-    ],
-    hiddenimports=[
-        'chess',
-        'chess.engine',
-    ],
+    ["main.py"],
+    pathex=["."],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -65,7 +65,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,  # 先開 console 方便看錯誤訊息，成功後再改回 False
+    console=True,  # 先開 console 方便看錯誤訊息，測試功能都正常後再改回 False
 )
 
 coll = COLLECT(
