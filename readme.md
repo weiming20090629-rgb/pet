@@ -54,7 +54,7 @@
 ### 安裝依賴套件
 在終端機執行以下指令安裝所有必要套件：
 ```bash
-pip install PyQt5 miniaudio google-genai pypresence gTTS python-dotenv psutil requests pywin32 yfinance
+pip install PyQt5 chess python-dotenv requests google-genai miniaudio pypresence gTTS psutil yfinance pywin32
 ```
 
 ---
