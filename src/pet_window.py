@@ -42,6 +42,7 @@ class DesktopPet(QWidget):
             "voice_volume": 0.8,
             "opacity": 1.0,
             "scale_factor": 1.0,
+            "smooth_animation": True,
             "skin": "default",
         }
 
@@ -93,6 +94,7 @@ class DesktopPet(QWidget):
                             "scale_factor": self._clamp_float(
                                 raw_settings.get("scale_factor", 1.0), 0.4, 2.5, 1.0
                             ),
+                            "smooth_animation": bool(raw_settings.get("smooth_animation", True)),
                             "skin": str(raw_settings.get("skin", "default") or "default"),
                         }
             except Exception as e:
@@ -111,6 +113,7 @@ class DesktopPet(QWidget):
         self.voice_volume = self.settings["voice_volume"]
         self.scale_factor = self.settings["scale_factor"]
         self.skin = self.settings["skin"]
+        self.smooth_animation = self.settings["smooth_animation"]
 
     def save_data(self):
         try:
@@ -123,6 +126,7 @@ class DesktopPet(QWidget):
                 "scale_factor": self._clamp_float(
                     getattr(self, "scale_factor", 1.0), 0.4, 2.5, 1.0
                 ),
+                "smooth_animation": bool(getattr(self, "smooth_animation", True)),
                 "skin": str(getattr(self, "skin", "default") or "default"),
             }
             self.settings = settings_payload
@@ -256,7 +260,7 @@ class DesktopPet(QWidget):
             self.update_image()
             self.timer = QTimer(self)
             self.timer.timeout.connect(lambda: PetAnimationManager.next_frame(self))
-            self.timer.start(150)
+            self.timer.start(50)  # 與 move_timer 同步；內插每 50ms 走一個子步
 
         self.initSystemTray()
 

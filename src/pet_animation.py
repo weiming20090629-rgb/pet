@@ -9,6 +9,7 @@ class PetAnimationManager:
     VALID_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
     JOB_KEYS = ("work1", "work2", "work3")
     WORK3_BG_ROTATE_STEP = 25
+    INTERP_STEPS = 3  # 每張原圖之間插 2 張，timer 50ms 時感知幀率約 20 fps
 
     @staticmethod
     def _resolve_assets_dir(root_dir):
@@ -111,6 +112,65 @@ class PetAnimationManager:
 
         painter.end()
         return canvas
+
+    @staticmethod
+    def _blend_pixmaps(a, b, alpha):
+        # 相鄰兩張圖淡入淡出：先畫 a，再以 opacity=alpha 畫 b。
+        if a is None or a.isNull():
+            return b if b is not None else QPixmap()
+        if b is None or b.isNull():
+            return a
+        if alpha <= 0.0:
+            return a
+        if alpha >= 1.0:
+            return b
+        w = max(a.width(), b.width())
+        h = max(a.height(), b.height())
+        canvas = QPixmap(w, h)
+        canvas.fill(Qt.transparent)
+        painter = QPainter(canvas)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        painter.setOpacity(1.0)
+        painter.drawPixmap((w - a.width()) // 2, (h - a.height()) // 2, a)
+        painter.setOpacity(float(alpha))
+        painter.drawPixmap((w - b.width()) // 2, (h - b.height()) // 2, b)
+        painter.end()
+        return canvas
+
+    @staticmethod
+    def _interpolated_frame(pet, seq_name, frames, idx):
+        # 取序列第 idx 張圖；內插開啟且序列至少 2 張時，回傳目前張往下一張混合的圖。
+        if not frames:
+            return QPixmap()
+        idx = idx % len(frames)
+        if len(frames) < 2:
+            return frames[idx]
+        if not bool(getattr(pet, "smooth_animation", True)):
+            return frames[idx]
+        substep = int(getattr(pet, "_anim_substep", 0)) % PetAnimationManager.INTERP_STEPS
+        if substep == 0:
+            return frames[idx]
+        alpha = substep / float(PetAnimationManager.INTERP_STEPS)
+        cache = getattr(pet, "_blend_cache", None)
+        if not isinstance(cache, dict):
+            cache = {}
+            pet._blend_cache = cache
+        key = (
+            seq_name,
+            idx,
+            substep,
+            round(float(getattr(pet, "scale_factor", 1.0)), 3),
+        )
+        if key in cache:
+            return cache[key]
+        blended = PetAnimationManager._blend_pixmaps(
+            frames[idx], frames[(idx + 1) % len(frames)], alpha
+        )
+        if len(cache) >= 128:
+            cache.clear()
+        cache[key] = blended
+        return blended
 
     @staticmethod
     def _crop_and_scale_frame(sheet_pm, x, y, fw, fh, target_size):
@@ -294,6 +354,8 @@ class PetAnimationManager:
             chosen_skin = available_skins[0]
         pet.skin = chosen_skin
         pet._work3_bg_cache = {}  # 換皮膚就清空旋轉背景快取，避免舊皮膚的圖被重用
+        pet._blend_cache = {}  # 換皮膚就清空內插快取，避免舊皮膚的圖被重用
+        pet._anim_substep = 0
 
         skin_dir = os.path.join(skins_dir, chosen_skin)
         default_dir = os.path.join(skins_dir, "default")
@@ -435,22 +497,25 @@ class PetAnimationManager:
                 active_loops, active_start = PetAnimationManager._get_active_work_assets(pet)
                 if active_loops:
                     idx = pet.current_work_loop_frame % len(active_loops)
-                    pixmap = active_loops[idx]
+                    pixmap = PetAnimationManager._interpolated_frame(
+                        pet, "work-" + str(getattr(pet, "current_job_type", "default")),
+                        active_loops, idx,
+                    )
                 else:
                     pixmap = active_start if not active_start.isNull() else pet.frames[0]
         elif pet.dragging:
             if drag_frames:
                 idx = getattr(pet, "current_drag_frame", 0) % len(drag_frames)
-                pixmap = drag_frames[idx]
+                pixmap = PetAnimationManager._interpolated_frame(pet, "drag", drag_frames, idx)
             else:
                 pixmap = pet.drag_pixmap if not pet.drag_pixmap.isNull() else pet.frames[0]
         elif getattr(pet, "is_cheering", False) and cheer_frames:
             idx = getattr(pet, "current_cheer_frame", 0) % len(cheer_frames)
-            pixmap = cheer_frames[idx]
+            pixmap = PetAnimationManager._interpolated_frame(pet, "cheer", cheer_frames, idx)
         elif not pet.is_walking:
             if idle_frames:
                 idx = getattr(pet, "current_idle_frame", 0) % len(idle_frames)
-                pixmap = idle_frames[idx]
+                pixmap = PetAnimationManager._interpolated_frame(pet, "idle", idle_frames, idx)
             elif not pet.idle_pixmap.isNull():
                 pixmap = pet.idle_pixmap
             else:
@@ -458,11 +523,11 @@ class PetAnimationManager:
         else:
             if pet.direction == -1 and walk_left_frames:
                 idx = pet.current_frame % len(walk_left_frames)
-                pixmap = walk_left_frames[idx]
+                pixmap = PetAnimationManager._interpolated_frame(pet, "walk-left", walk_left_frames, idx)
                 use_dedicated_left = True
             else:
                 idx = pet.current_frame % len(pet.frames)
-                pixmap = pet.frames[idx]
+                pixmap = PetAnimationManager._interpolated_frame(pet, "walk", pet.frames, idx)
 
         transform = QTransform()
         if (
@@ -494,46 +559,59 @@ class PetAnimationManager:
         if not pet.frames:
             return
 
+        # 子步：timer 現在是 50ms，每 3 個子步才進一張整數影格，
+        # 這樣不論內插開關，原本 150ms 的整數影格節奏都不變。
+        def _tick():
+            pet._anim_substep = (int(getattr(pet, "_anim_substep", 0)) + 1) % PetAnimationManager.INTERP_STEPS
+            return pet._anim_substep == 0
+
         if pet.is_working:
             if (
                 getattr(pet, "current_job_type", "") == "work3"
                 and PetAnimationManager._has_work3_rotating_assets(pet)
             ):
-                pet.work3_bg_angle = (
-                    getattr(pet, "work3_bg_angle", 0) + PetAnimationManager.WORK3_BG_ROTATE_STEP
-                ) % 360
-                PetAnimationManager.update_image(pet)
+                if _tick():
+                    pet.work3_bg_angle = (
+                        getattr(pet, "work3_bg_angle", 0) + PetAnimationManager.WORK3_BG_ROTATE_STEP
+                    ) % 360
+                    PetAnimationManager.update_image(pet)
                 return
 
             active_loops, _ = PetAnimationManager._get_active_work_assets(pet)
             if active_loops:
-                pet.current_work_loop_frame = (pet.current_work_loop_frame + 1) % len(active_loops)
+                if _tick():
+                    pet.current_work_loop_frame = (pet.current_work_loop_frame + 1) % len(active_loops)
                 PetAnimationManager.update_image(pet)
             return
 
         if pet.is_reporting_work:
+            pet._anim_substep = 0
             return
 
         if pet.dragging:
             drag_frames = getattr(pet, "drag_frames", [])
             if len(drag_frames) > 1:
-                pet.current_drag_frame = (getattr(pet, "current_drag_frame", 0) + 1) % len(drag_frames)
+                if _tick():
+                    pet.current_drag_frame = (getattr(pet, "current_drag_frame", 0) + 1) % len(drag_frames)
                 PetAnimationManager.update_image(pet)
             return
 
         if getattr(pet, "is_cheering", False):
             cheer_frames = getattr(pet, "cheer_frames", [])
             if cheer_frames:
-                pet.current_cheer_frame = (getattr(pet, "current_cheer_frame", 0) + 1) % len(cheer_frames)
+                if _tick():
+                    pet.current_cheer_frame = (getattr(pet, "current_cheer_frame", 0) + 1) % len(cheer_frames)
                 PetAnimationManager.update_image(pet)
             return
 
         if not pet.is_walking:
             idle_frames = getattr(pet, "idle_frames", [])
             if len(idle_frames) > 1:
-                pet.current_idle_frame = (getattr(pet, "current_idle_frame", 0) + 1) % len(idle_frames)
+                if _tick():
+                    pet.current_idle_frame = (getattr(pet, "current_idle_frame", 0) + 1) % len(idle_frames)
                 PetAnimationManager.update_image(pet)
             return
 
-        pet.current_frame = (pet.current_frame + 1) % len(pet.frames)
+        if _tick():
+            pet.current_frame = (pet.current_frame + 1) % len(pet.frames)
         PetAnimationManager.update_image(pet)
