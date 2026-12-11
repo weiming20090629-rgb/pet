@@ -64,14 +64,21 @@ class PetAnimationManager:
         return pixmaps
 
     @staticmethod
-    def _compose_rotating_scene(person_pm, bg_pm, angle):
+    def _compose_rotating_scene(person_pm, bg_pm, angle, bg_cache=None):
         if person_pm.isNull() and bg_pm.isNull():
             return QPixmap()
         if bg_pm.isNull():
             return person_pm
         if person_pm.isNull():
+            # 只有背景時也快取：角度步進 25 度、只有約 15 種
+            alone_key = ("alone", angle % 360)
+            if bg_cache is not None and alone_key in bg_cache:
+                return bg_cache[alone_key]
             bg_transform = QTransform().rotate(angle)
-            return bg_pm.transformed(bg_transform, Qt.SmoothTransformation)
+            rotated = bg_pm.transformed(bg_transform, Qt.SmoothTransformation)
+            if bg_cache is not None:
+                bg_cache[alone_key] = rotated
+            return rotated
 
         canvas_w = max(person_pm.width(), bg_pm.width())
         canvas_h = max(person_pm.height(), bg_pm.height())
@@ -82,11 +89,17 @@ class PetAnimationManager:
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
 
-        bg_transform = QTransform()
-        bg_transform.translate(bg_pm.width() / 2.0, bg_pm.height() / 2.0)
-        bg_transform.rotate(angle)
-        bg_transform.translate(-bg_pm.width() / 2.0, -bg_pm.height() / 2.0)
-        rotated_bg = bg_pm.transformed(bg_transform, Qt.SmoothTransformation)
+        scene_key = ("scene", angle % 360)
+        if bg_cache is not None and scene_key in bg_cache:
+            rotated_bg = bg_cache[scene_key]
+        else:
+            bg_transform = QTransform()
+            bg_transform.translate(bg_pm.width() / 2.0, bg_pm.height() / 2.0)
+            bg_transform.rotate(angle)
+            bg_transform.translate(-bg_pm.width() / 2.0, -bg_pm.height() / 2.0)
+            rotated_bg = bg_pm.transformed(bg_transform, Qt.SmoothTransformation)
+            if bg_cache is not None:
+                bg_cache[scene_key] = rotated_bg
 
         bg_x = (canvas_w - rotated_bg.width()) // 2
         bg_y = (canvas_h - rotated_bg.height()) // 2
@@ -99,7 +112,6 @@ class PetAnimationManager:
         painter.end()
         return canvas
 
-    @staticmethod
     @staticmethod
     def _crop_and_scale_frame(sheet_pm, x, y, fw, fh, target_size):
         if x + fw > sheet_pm.width() or y + fh > sheet_pm.height():
@@ -281,14 +293,12 @@ class PetAnimationManager:
         if chosen_skin not in available_skins:
             chosen_skin = available_skins[0]
         pet.skin = chosen_skin
+        pet._work3_bg_cache = {}  # 換皮膚就清空旋轉背景快取，避免舊皮膚的圖被重用
 
         skin_dir = os.path.join(skins_dir, chosen_skin)
         default_dir = os.path.join(skins_dir, "default")
 
         # 優先檢查是否為精靈圖集造型（資料夾內有 sprite.json）
-        pet.is_sprite_sheet = False
-        pet.walk_left_frames = []
-
         pet.is_sprite_sheet = False
         pet.walk_left_frames = []
         pet.drag_frames = []
@@ -412,10 +422,13 @@ class PetAnimationManager:
                 and PetAnimationManager._has_work3_rotating_assets(pet)
             ):
                 angle = getattr(pet, "work3_bg_angle", 0)
+                if not isinstance(getattr(pet, "_work3_bg_cache", None), dict):
+                    pet._work3_bg_cache = {}
                 composed = PetAnimationManager._compose_rotating_scene(
                     getattr(pet, "work3_person_pixmap", QPixmap()),
                     getattr(pet, "work3_bg_pixmap", QPixmap()),
                     angle,
+                    pet._work3_bg_cache,
                 )
                 pixmap = composed if not composed.isNull() else pet.frames[0]
             else:
@@ -470,8 +483,10 @@ class PetAnimationManager:
         w = scaled_pixmap.width() + padding
         h = scaled_pixmap.height() + padding
 
-        pet.resize(w, h)
-        pet.label.resize(w, h)
+        # 尺寸沒變就跳過 resize（resize 會觸發重排／重繪），只換圖就好
+        if pet.width() != w or pet.height() != h:
+            pet.resize(w, h)
+            pet.label.resize(w, h)
         pet.label.setPixmap(scaled_pixmap)
 
     @staticmethod

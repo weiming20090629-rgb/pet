@@ -10,6 +10,8 @@ class PetMonitorManager:
 
     @staticmethod
     def init_discord_rpc(pet, client_id: str):
+        if not client_id:
+            return
         try:
             pet.RPC = Presence(client_id)
             pet.RPC.connect()
@@ -113,17 +115,27 @@ class PetMonitorManager:
 
     @staticmethod
     def execute_punishment_loop(pet):
+        if getattr(pet, "favorability", 0) > 0:
+            # 好感度已恢復，清除排程旗標，下次歸零可再警告一次
+            pet._punishment_scheduled = False
+            return
+
         if pet.favorability <= 0:
             inv = getattr(pet, "inventory", {})
             if inv.get("shield", 0) > 0:
                 inv["shield"] -= 1
                 pet.favorability = 30
                 pet.save_data()
+                pet._punishment_scheduled = False
                 msg = "🛡️ 觸發【黑化免死金牌】！成功抵銷關視窗制裁，好感度回復至 30！"
                 pet.show_speech_bubble(msg)
                 pet.speak_text("哼，算你運氣好有免死金牌，這次就放過你！")
                 PetMonitorManager.update_discord_status(pet, "免死金牌發動，逃過一劫 🛡️")
                 return
+
+            if getattr(pet, "_punishment_scheduled", False):
+                return
+            pet._punishment_scheduled = True
 
             warning_text = "💢 好感度歸零！本小姐要發飆關閉所有視窗囉！"
             pet.show_speech_bubble(warning_text)

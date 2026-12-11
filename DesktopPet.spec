@@ -48,7 +48,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=["tkinter", "unittest", "pydoc", "doctest"],
     noarchive=False,
     optimize=1,
 )
