@@ -3,6 +3,18 @@ import requests
 from PyQt5.QtCore import QThread, pyqtSignal
 from google import genai
 
+# 以 api_key 為 key 快取 Gemini client，不同 key 才新建，避免每次對話都重建連線
+_genai_clients = {}
+
+
+def _get_genai_client(api_key):
+    client = _genai_clients.get(api_key)
+    if client is None:
+        client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+        _genai_clients[api_key] = client
+    return client
+
+
 class AIWorker(QThread):
     finished = pyqtSignal(str)
 
@@ -18,7 +30,7 @@ class AIWorker(QThread):
                 self.finished.emit("哎呀，你還沒在 .env 中填入 GEMINI_API_KEY 金鑰喔！")
                 return
 
-            client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+            client = _get_genai_client(api_key)
             system_instruction = "你是一個可愛的桌面小桌寵，講話語氣要溫柔、俏皮，每次回答請控制在 30 個字以內。"
             
             response = client.models.generate_content(

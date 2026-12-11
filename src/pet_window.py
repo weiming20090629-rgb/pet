@@ -139,11 +139,16 @@ class DesktopPet(QWidget):
                 "inventory": getattr(self, "inventory", {"shield": 0, "charm": 0}),
                 "settings": settings_payload,
             }
+            # 內容沒變就跳過寫檔（飽食度／冷落定時器常觸發 save_data，別每次都重寫）
+            payload = json.dumps(data, ensure_ascii=False, indent=4)
+            if payload == getattr(self, "_last_saved_json", None):
+                return
             # 原子寫入：先寫暫存檔再取代，避免中途崩潰留下寫一半的存檔
             tmp_path = DATA_FILE + ".tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=4)
+                f.write(payload)
             os.replace(tmp_path, DATA_FILE)
+            self._last_saved_json = payload
         except Exception as e:
             print(f"存檔失敗: {e}")
 
@@ -233,6 +238,7 @@ class DesktopPet(QWidget):
     def __init__(self):
         super().__init__()
         self.load_data()
+        self._last_saved_json = None
         self.last_interaction_time = time.time()
         self.todo_list = []
         self.is_working = False
