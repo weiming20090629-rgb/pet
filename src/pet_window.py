@@ -17,7 +17,7 @@ from .path_utils import get_assets_dir, get_save_path
 
 ASSETS_DIR = get_assets_dir()
 DATA_FILE = get_save_path("pet_save.json")
-DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "1566775719961427970")
+DISCORD_CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
 
 
 class DesktopPet(QWidget):
@@ -95,8 +95,17 @@ class DesktopPet(QWidget):
                             ),
                             "skin": str(raw_settings.get("skin", "default") or "default"),
                         }
-            except Exception:
-                pass
+            except Exception as e:
+                # 存檔損毀：先備份，別讓之後的 save_data 蓋掉它，再用預設值繼續
+                try:
+                    backup_path = DATA_FILE + ".corrupt"
+                    if os.path.exists(backup_path):
+                        stamp = time.strftime("%Y%m%d-%H%M%S")
+                        backup_path = f"{DATA_FILE}.{stamp}.corrupt"
+                    os.replace(DATA_FILE, backup_path)
+                    print(f"存檔損毀，已備份至 {backup_path}，改用預設值繼續：{e}")
+                except Exception as backup_error:
+                    print(f"存檔損毀且備份失敗：{backup_error}，改用預設值繼續")
 
         self.voice_enabled = self.settings["voice_enabled"]
         self.voice_volume = self.settings["voice_volume"]
@@ -130,8 +139,11 @@ class DesktopPet(QWidget):
                 "inventory": getattr(self, "inventory", {"shield": 0, "charm": 0}),
                 "settings": settings_payload,
             }
-            with open(DATA_FILE, "w", encoding="utf-8") as f:
+            # 原子寫入：先寫暫存檔再取代，避免中途崩潰留下寫一半的存檔
+            tmp_path = DATA_FILE + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=4)
+            os.replace(tmp_path, DATA_FILE)
         except Exception as e:
             print(f"存檔失敗: {e}")
 
