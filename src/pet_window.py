@@ -269,6 +269,7 @@ class DesktopPet(QWidget):
         self.bubble_label = QLabel(self.bubble_widget)
         self.bubble_label.setStyleSheet(SPEECH_BUBBLE_STYLE)
         self.bubble_widget.hide()
+        self.bubble_timer = None
 
         self.dragging = False
         self.offset = QPoint()
@@ -420,11 +421,11 @@ class DesktopPet(QWidget):
         self.update_bubble_position()
         self.bubble_widget.show()
 
-        if hasattr(self, "bubble_timer"):
-            self.bubble_timer.stop()
-        self.bubble_timer = QTimer(self)
-        self.bubble_timer.setSingleShot(True)
-        self.bubble_timer.timeout.connect(self.bubble_widget.hide)
+        if self.bubble_timer is None:
+            self.bubble_timer = QTimer(self)
+            self.bubble_timer.setSingleShot(True)
+            self.bubble_timer.timeout.connect(self.bubble_widget.hide)
+        self.bubble_timer.stop()
         self.bubble_timer.start(6000)
 
     def update_bubble_position(self):

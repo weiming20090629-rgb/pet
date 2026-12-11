@@ -3,7 +3,6 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [
     ("assets", "assets"),
-    ("src/*.py", "src"),
 ]
 binaries = []
 
@@ -51,7 +50,7 @@ a = Analysis(
     runtime_hooks=[],
     excludes=[],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 
@@ -65,7 +64,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=False,  # 先開 console 方便看錯誤訊息，測試功能都正常後再改回 False
+    console=False,  # 不顯示 console 視窗（需要看錯誤訊息時再暫時改回 True）
 )
 
 coll = COLLECT(
