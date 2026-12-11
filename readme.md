@@ -33,6 +33,7 @@
 │   ├── pet_voice.py
 │   ├── punishment.py
 │   ├── workers.py
+│   ├── preset_replies.py
 │   ├── styles.py
 │   ├── path_utils.py
 │   ├── startup_utils.py
@@ -78,6 +79,16 @@ pip install -r requirements.txt
 GEMINI_API_KEY=你的Gemini金鑰
 DISCORD_CLIENT_ID=你的Discord應用程式ID
 ```
+
+---
+
+## 💬 不用 Gemini 金鑰也能聊天
+
+Gemini 金鑰現在是選填的，聊天優先順序是：Gemini > Ollama 本地模型 > 預設回覆。
+
+- 有填 `GEMINI_API_KEY`：照原本用 Gemini 回覆。
+- 沒填金鑰、但有裝 Ollama：請先安裝 Ollama，執行 `ollama pull qwen2.5:3b`，並確認 Ollama 有在執行，桌寵就會改用本機模型回覆。
+- 沒填金鑰、也沒開 Ollama：桌寵會用內建的預設回覆聊天，不用金鑰、不用連網也能聊天。
 
 ---
 
