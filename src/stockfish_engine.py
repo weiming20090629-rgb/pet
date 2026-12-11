@@ -41,10 +41,11 @@ class StockfishMoveWorker(QThread):
             )
             engine.configure({"Skill Level": self.skill_level})
             board = chess.Board(self.fen)
+            # 只 analyse 一次：info["pv"] 第一手就是最佳走法（python-chess 官方文件：
+            # InfoDict 的 "pv" 是 Move 列表），不用再 play 一次重算
             info = engine.analyse(board, chess.engine.Limit(time=self.think_time))
-            result = engine.play(board, chess.engine.Limit(time=self.think_time))
-
-            best_move = result.move.uci() if result.move else ""
+            pv = info.get("pv") or []
+            best_move = pv[0].uci() if pv else ""
             score = info.get("score")
             eval_text = ""
             if score is not None:
