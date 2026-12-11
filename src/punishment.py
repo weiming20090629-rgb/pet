@@ -22,40 +22,53 @@ class PunishmentManager:
         target_hwnds = []
 
         def enum_windows_callback(hwnd, extra):
-            nonlocal target_hwnds
-            if win32gui.IsWindowVisible(hwnd):
-                if hwnd == current_hwnd or hwnd == bubble_hwnd:
-                    return
-                
-                window_title = win32gui.GetWindowText(hwnd)
-                if not window_title or len(window_title.strip()) == 0:
-                    return
-                
-                _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                
-                if pid == current_pid:
-                    return
-
-                try:
-                    p = psutil.Process(pid)
-                    p_name = p.name().lower()
-                    
-                    blacklisted_processes = [
-                        "explorer.exe", "dwm.exe", "taskhostw.exe", 
-                        "python.exe", "code.exe", 
-                        "powershell.exe", "cmd.exe", "windowsterminal.exe", "wt.exe"
-                    ]
-                    if p_name in blacklisted_processes:
+            try:
+                nonlocal target_hwnds
+                if win32gui.IsWindowVisible(hwnd):
+                    if hwnd == current_hwnd or hwnd == bubble_hwnd:
                         return
-                except:
-                    return
+                
+                    window_title = win32gui.GetWindowText(hwnd)
+                    if not window_title or len(window_title.strip()) == 0:
+                        return
+                
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                
+                    if pid == current_pid:
+                        return
 
-                target_hwnds.append(hwnd)
+                    try:
+                        p = psutil.Process(pid)
+                        p_name = p.name().lower()
+                    
+                        blacklisted_processes = [
+                            "explorer.exe", "dwm.exe", "taskhostw.exe", 
+                            "python.exe", "code.exe", 
+                            "powershell.exe", "cmd.exe", "windowsterminal.exe", "wt.exe"
+                        ]
+                        if p_name in blacklisted_processes:
+                            return
+                    except:
+                        return
+
+                    target_hwnds.append(hwnd)
+            except Exception:
+                # 單一視窗列舉失敗就跳過它，不要中斷整個列舉
+                return
 
         try:
             win32gui.EnumWindows(enum_windows_callback, None)
-            for hwnd in target_hwnds:
-                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-            print(f"已成功關閉所有其他視窗（共 {len(target_hwnds)} 個）！")
         except Exception as e:
-            print(f"執行視窗懲罰失敗: {e}")
+            print(f"列舉視窗失敗: {e}")
+
+        closed = 0
+        failed = 0
+        for hwnd in target_hwnds:
+            try:
+                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                closed += 1
+            except Exception as e:
+                # 單一視窗關閉失敗就跳過它，繼續關下一個
+                failed += 1
+                print(f"關閉視窗 {hwnd} 失敗: {e}")
+        print(f"已關閉視窗 {closed} 個，失敗 {failed} 個（共 {len(target_hwnds)} 個）！")
