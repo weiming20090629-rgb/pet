@@ -4,3 +4,5 @@ build/
 dist/
 pet_save.json
 .env
+*.exe
+*.zip
