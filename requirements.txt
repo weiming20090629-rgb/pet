@@ -1,4 +1,4 @@
-﻿PyQt5
+PyQt5
 miniaudio
 google-genai
 pypresence
@@ -10,3 +10,4 @@ pywin32
 yfinance
 python-chess
 pyinstaller
+numpy

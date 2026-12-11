@@ -1,5 +1,6 @@
 import os
 import sys
+import subprocess
 from pathlib import Path
 import chess
 import chess.engine
@@ -30,7 +31,7 @@ class StockfishMoveWorker(QThread):
             self.error_occurred.emit(f"找不到 Stockfish 引擎：{engine_path}")
             return
 
-        creationflags = getattr(subprocess := __import__("subprocess"), "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
         engine = None
         try:

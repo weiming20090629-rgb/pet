@@ -75,11 +75,15 @@ class CandlestickWidget(QWidget):
 
     def _calc_ma(self, closes: list, period: int) -> list:
         ma = []
-        for i in range(len(closes)):
+        window_sum = 0.0
+        for i, close in enumerate(closes):
+            window_sum += close
             if i + 1 < period:
                 ma.append(None)
             else:
-                ma.append(sum(closes[i - period + 1 : i + 1]) / period)
+                if i >= period:
+                    window_sum -= closes[i - period]
+                ma.append(window_sum / period)
         return ma
 
     def paintEvent(self, event):

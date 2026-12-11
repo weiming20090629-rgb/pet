@@ -12,7 +12,7 @@
 - **養成與金幣商店**：具備好感度與隨時間消耗的飽食度系統，可至金幣商店購買珍珠奶茶、甜點或功能道具（如黑化免死金牌、投資幸運符）。
 - **好感度與黑化制裁**：根據互動增減好感度；好感度歸零時觸發安全的視窗清理機制（持有免死金牌可自動抵銷）。
 - **系統監控與語音**：內建 CPU/RAM 資源監控、即時天氣查詢、Discord 狀態連動與可調音量的語音朗讀 (gTTS + miniaudio)。
-- **多套皮膚切換**：支援透過 `assets/<皮膚名稱>/` 子資料夾動態載入整套動畫與造型，缺圖時自動回退至預設素材，並可在右鍵選單「更換皮膚」即時切換。
+- **多套皮膚切換**：支援透過 `assets/skins/<皮膚名稱>/` 子資料夾動態載入整套動畫與造型，缺圖時自動回退至預設素材，並可在右鍵選單「更換皮膚」即時切換。
 
 ---
 
@@ -21,26 +21,32 @@
 ```text
 你的桌寵專案資料夾/
 │
-├── src/                          
-│   ├── pet_window.py            
-│   ├── pet_animation.py         
-│   ├── pet_mouse_handler.py     
-│   ├── pet_menu.py               
-│   ├── pet_actions.py           
-│   ├── pet_shop.py               
-│   ├── pet_stock.py             
-│   ├── pet_monitors.py           
-│   ├── pet_voice.py              
-│   ├── punishment.py            
-│   ├── workers.py              
-│   └── styles.py                
+├── src/
+│   ├── pet_window.py
+│   ├── pet_animation.py
+│   ├── pet_mouse_handler.py
+│   ├── pet_menu.py
+│   ├── pet_actions.py
+│   ├── pet_shop.py
+│   ├── pet_stock.py
+│   ├── pet_monitors.py
+│   ├── pet_voice.py
+│   ├── punishment.py
+│   ├── workers.py
+│   ├── styles.py
+│   ├── path_utils.py
+│   ├── startup_utils.py
+│   ├── stockfish_engine.py
+│   ├── chess_dialog.py
+│   └── chess_style.py
 │
-├── assets/                       
-├── main.py                       
-├── .env                         
-├── pet_save.json                
-├── .gitignore                   
-└── README.md                   
+├── assets/
+├── main.py
+├── .env
+├── pet_save.json
+├── .gitignore
+├── .github/workflows/build-exe.yml
+└── README.md
 ```
 
 ---
@@ -54,7 +60,7 @@
 ### 安裝依賴套件
 在終端機執行以下指令安裝所有必要套件：
 ```bash
-pip install PyQt5 chess python-dotenv requests google-genai miniaudio pypresence gTTS psutil yfinance pywin32
+pip install -r requirements.txt
 ```
 
 ---
